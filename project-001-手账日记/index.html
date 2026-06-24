@@ -1,0 +1,2007 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>手账日记 —— AI 手绘照片美化师</title>
+    <link href="https://fonts.googleapis.com/css2?family=Ma+Shan+Zheng&family=ZCOOL+KuaiLe&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --paper: #FDF8F0;
+            --paper-dark: #F5EDE0;
+            --ink: #3D3229;
+            --ink-light: #6B5E52;
+            --accent-coral: #E07A5F;
+            --accent-sage: #81B29A;
+            --accent-sky: #99C1DE;
+            --accent-warm: #F2CC8F;
+            --pencil: #A89F91;
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'ZCOOL KuaiLe', cursive, -apple-system, BlinkMacSystemFont, sans-serif;
+            background: var(--paper);
+            color: var(--ink);
+            line-height: 1.6;
+            min-height: 100vh;
+        }
+
+        /* 纸张纹理 */
+        body::before {
+            content: '';
+            position: fixed;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            background-image: repeating-linear-gradient(
+                0deg, transparent, transparent 28px,
+                rgba(139, 125, 107, 0.03) 28px,
+                rgba(139, 125, 107, 0.03) 29px
+            );
+            pointer-events: none;
+            z-index: 1;
+        }
+
+        .container {
+            position: relative;
+            z-index: 2;
+            max-width: 800px;
+            margin: 0 auto;
+            padding: 2rem 1rem;
+        }
+
+        /* Header */
+        .header {
+            text-align: center;
+            margin-bottom: 2rem;
+        }
+
+        .header h1 {
+            font-family: 'Ma Shan Zheng', cursive;
+            font-size: 2.5rem;
+            color: var(--accent-coral);
+            margin-bottom: 0.5rem;
+        }
+
+        .header p {
+            color: var(--ink-light);
+            font-size: 1rem;
+        }
+
+        /* Upload Area */
+        .upload-area {
+            border: 3px dashed var(--pencil);
+            border-radius: 16px;
+            padding: 3rem 2rem;
+            text-align: center;
+            background: rgba(255,255,255,0.5);
+            transition: all 0.3s;
+            cursor: pointer;
+            margin-bottom: 2rem;
+        }
+
+        .upload-area:hover, .upload-area.drag-over {
+            border-color: var(--accent-coral);
+            background: rgba(224, 122, 95, 0.05);
+        }
+
+        .upload-area .icon {
+            font-size: 3rem;
+            margin-bottom: 1rem;
+        }
+
+        .upload-area p {
+            color: var(--ink-light);
+            margin-bottom: 0.5rem;
+        }
+
+        .upload-area .hint {
+            font-size: 0.85rem;
+            color: var(--pencil);
+        }
+
+        #fileInput {
+            display: none;
+        }
+
+        /* Preview Area */
+        .preview-area {
+            display: none;
+            margin-bottom: 2rem;
+            text-align: center;
+        }
+
+        .preview-area.active {
+            display: block;
+        }
+
+        .canvas-container {
+            position: relative;
+            display: inline-block;
+            border: 2px solid var(--ink);
+            border-radius: 8px;
+            overflow: hidden;
+            box-shadow: 4px 4px 0 rgba(61, 50, 41, 0.1);
+            max-width: 100%;
+        }
+
+        #resultCanvas {
+            display: block;
+            max-width: 100%;
+            height: auto;
+        }
+
+        /* 响应式：小屏幕适配 */
+        @media (max-width: 600px) {
+            .header h1 {
+                font-size: 2rem;
+            }
+            .upload-area {
+                padding: 2rem 1rem;
+            }
+            .container {
+                padding: 1rem 0.5rem;
+            }
+            .api-key-section {
+                padding: 1rem;
+            }
+            .controls {
+                gap: 0.5rem;
+            }
+            .btn {
+                padding: 0.6rem 1.2rem;
+                font-size: 0.9rem;
+            }
+            .canvas-container {
+                width: 100%;
+            }
+            #resultCanvas {
+                width: 100%;
+            }
+        }
+
+        /* 中等屏幕 */
+        @media (max-width: 900px) and (min-width: 601px) {
+            .container {
+                padding: 1.5rem 1rem;
+            }
+        }
+
+        /* Controls */
+        .controls {
+            display: none;
+            gap: 1rem;
+            justify-content: center;
+            flex-wrap: wrap;
+            margin-bottom: 2rem;
+        }
+
+        .controls.active {
+            display: flex;
+        }
+
+        .btn {
+            padding: 0.75rem 1.5rem;
+            border: 2px solid var(--ink);
+            border-radius: 24px;
+            background: white;
+            color: var(--ink);
+            font-family: inherit;
+            font-size: 1rem;
+            cursor: pointer;
+            transition: all 0.2s;
+            box-shadow: 3px 3px 0 rgba(61, 50, 41, 0.1);
+        }
+
+        .btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 4px 4px 0 rgba(61, 50, 41, 0.15);
+        }
+
+        .btn:active {
+            transform: translateY(0);
+            box-shadow: 1px 1px 0 rgba(61, 50, 41, 0.1);
+        }
+
+        .btn-primary {
+            background: var(--accent-coral);
+            color: white;
+            border-color: var(--accent-coral);
+        }
+
+        .btn-primary:hover {
+            background: #d46a50;
+        }
+
+        /* Status */
+        .status {
+            text-align: center;
+            padding: 1rem;
+            margin-bottom: 1rem;
+            border-radius: 12px;
+            display: none;
+        }
+
+        .status.active {
+            display: block;
+        }
+
+        .status.info {
+            background: rgba(153, 193, 222, 0.2);
+            color: var(--ink);
+        }
+
+        .status.error {
+            background: rgba(224, 122, 95, 0.2);
+            color: var(--accent-coral);
+        }
+
+        .status.success {
+            background: rgba(129, 178, 154, 0.2);
+            color: var(--accent-sage);
+        }
+
+        /* Progress */
+        .progress-container {
+            display: none;
+            margin-bottom: 2rem;
+        }
+
+        .progress-container.active {
+            display: block;
+        }
+
+        .progress-bar {
+            width: 100%;
+            height: 8px;
+            background: var(--paper-dark);
+            border-radius: 4px;
+            overflow: hidden;
+        }
+
+        .progress-fill {
+            height: 100%;
+            background: var(--accent-coral);
+            border-radius: 4px;
+            transition: width 0.3s;
+            width: 0%;
+        }
+
+        .progress-text {
+            text-align: center;
+            margin-top: 0.5rem;
+            color: var(--ink-light);
+            font-size: 0.9rem;
+        }
+
+        /* API Key Input */
+        .api-key-section {
+            background: white;
+            border: 2px solid var(--pencil);
+            border-radius: 12px;
+            padding: 1.5rem;
+            margin-bottom: 2rem;
+        }
+
+        .api-key-section h3 {
+            margin-bottom: 1rem;
+            color: var(--ink);
+        }
+
+        .model-selector {
+            width: 100%;
+            padding: 0.75rem;
+            border: 2px solid var(--pencil);
+            border-radius: 8px;
+            font-family: inherit;
+            font-size: 1rem;
+            margin-bottom: 1rem;
+            background: white;
+            cursor: pointer;
+        }
+
+        .model-selector:focus {
+            outline: none;
+            border-color: var(--accent-coral);
+        }
+
+        .api-key-input {
+            width: 100%;
+            padding: 0.75rem;
+            border: 2px solid var(--pencil);
+            border-radius: 8px;
+            font-family: inherit;
+            font-size: 1rem;
+            margin-bottom: 0.5rem;
+        }
+
+        .api-key-input:focus {
+            outline: none;
+            border-color: var(--accent-coral);
+        }
+
+        .model-info {
+            font-size: 0.85rem;
+            color: var(--pencil);
+            margin-bottom: 0.5rem;
+            padding: 0.5rem;
+            background: var(--paper);
+            border-radius: 6px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>手账日记</h1>
+            <p>你的 AI 手绘照片美化师</p>
+        </div>
+
+        <div class="api-key-section">
+            <h3>🔑 API 配置</h3>
+            <select id="modelSelector" class="model-selector">
+                <option value="openai">🌐 OpenAI GPT-4o Vision（国际）</option>
+                <option value="zhipu">🇨🇳 智谱 AI GLM-4V（国内推荐）</option>
+                <option value="mock">🎮 演示模式（无需 API Key）</option>
+            </select>
+            <div id="modelInfo" class="model-info">
+                选择智谱 AI 可使用国内网络直接访问，无需翻墙
+            </div>
+            <input type="password" id="apiKeyInput" class="api-key-input" placeholder="请输入 API Key">
+            <p class="hint" style="font-size: 0.85rem; color: var(--pencil);">API Key 仅存储在本地浏览器中，不会上传到服务器</p>
+        </div>
+
+        <div class="upload-area" id="uploadArea">
+            <div class="icon">📷</div>
+            <p>点击或拖拽上传照片</p>
+            <p class="hint">支持 JPG、PNG 格式，建议 640x640 以上</p>
+        </div>
+        <input type="file" id="fileInput" accept="image/jpeg,image/png,image/jpg">
+
+        <div class="progress-container" id="progressContainer">
+            <div class="progress-bar">
+                <div class="progress-fill" id="progressFill"></div>
+            </div>
+            <div class="progress-text" id="progressText">准备中...</div>
+        </div>
+
+        <div class="status" id="status"></div>
+
+        <div class="preview-area" id="previewArea">
+            <div class="canvas-container">
+                <canvas id="resultCanvas"></canvas>
+            </div>
+        </div>
+
+        <div class="controls" id="controls">
+            <button class="btn btn-primary" id="generateBtn">✨ 生成手账</button>
+            <button class="btn" id="regenerateBtn" style="display:none;">🎲 换一批文案</button>
+            <button class="btn" id="downloadBtn" style="display:none;">💾 下载图片</button>
+            <button class="btn" id="resetBtn">🔄 重新上传</button>
+        </div>
+    </div>
+
+    <script type="module">
+        // 内联所有模块代码，避免构建工具问题
+
+        // ==================== utils.js ====================
+        function loadImage(file) {
+            return new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onload = (e) => {
+                    const img = new Image();
+                    img.onload = () => resolve(img);
+                    img.onerror = reject;
+                    img.src = e.target.result;
+                };
+                reader.onerror = reject;
+                reader.readAsDataURL(file);
+            });
+        }
+
+        function compressImage(img, maxSize = 1920) {
+            const canvas = document.createElement('canvas');
+            let { width, height } = img;
+
+            if (width > maxSize || height > maxSize) {
+                if (width > height) {
+                    height = Math.round((height * maxSize) / width);
+                    width = maxSize;
+                } else {
+                    width = Math.round((width * maxSize) / height);
+                    height = maxSize;
+                }
+            }
+
+            canvas.width = width;
+            canvas.height = height;
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(img, 0, 0, width, height);
+
+            return canvas;
+        }
+
+        function checkResolution(img, minSize = 640) {
+            return img.width >= minSize && img.height >= minSize;
+        }
+
+        function canvasToBase64(canvas, type = 'image/jpeg', quality = 0.9) {
+            return canvas.toDataURL(type, quality);
+        }
+
+        function showStatus(message, type = 'info') {
+            const statusEl = document.getElementById('status');
+            statusEl.textContent = message;
+            statusEl.className = `status active ${type}`;
+        }
+
+        function hideStatus() {
+            const statusEl = document.getElementById('status');
+            statusEl.className = 'status';
+        }
+
+        function updateProgress(percent, text) {
+            const container = document.getElementById('progressContainer');
+            const fill = document.getElementById('progressFill');
+            const textEl = document.getElementById('progressText');
+
+            container.classList.add('active');
+            fill.style.width = `${percent}%`;
+            textEl.textContent = text;
+        }
+
+        function hideProgress() {
+            const container = document.getElementById('progressContainer');
+            container.classList.remove('active');
+        }
+
+        function randomRange(min, max) {
+            return Math.random() * (max - min) + min;
+        }
+
+        // ==================== copy-pool.js ====================
+        // 参考图风格：全小写、逗号分隔、情感化短句
+        const COPY_POOL = {
+            drink: [
+                "ice cold, just sweet enough",
+                "sip sip, so relaxing",
+                "my daily dose of happy",
+                "warm & cozy, perfect sip",
+                "refreshing, can't stop",
+                "little treat, big smile",
+                "cool drink, good mood",
+                "sweet escape, one sip",
+                "so smooth, just right",
+                "lazy afternoon vibes"
+            ],
+            food: [
+                "spicy crunchy, so addictive",
+                "warm & fluffy, comfort food",
+                "crispy outside, soft inside",
+                "can't stop eating this",
+                "homemade vibes, so good",
+                "hot & fresh, perfect bite",
+                "messy but comfy",
+                "salty & crispy, love it",
+                "warm belly, happy heart",
+                "late night fuel"
+            ],
+            dessert: [
+                "sweet little happiness",
+                "creamy & dreamy",
+                "sugar rush, no regrets",
+                "too cute to eat",
+                "heavenly bite, so soft",
+                "treat yourself, you deserve",
+                "melt in your mouth",
+                "sweet tooth satisfied",
+                "little piece of joy",
+                "guilty pleasure"
+            ],
+            space: [
+                "cozy corner, my happy place",
+                "chill mode activated",
+                "peaceful vibes here",
+                "feels like home",
+                "dreamy atmosphere",
+                "late night vibes",
+                "perfect lighting, good mood",
+                "my little sanctuary",
+                "soft & warm, just right",
+                "quiet moments matter"
+            ],
+            plant: [
+                "green therapy, so calming",
+                "growing nicely, life in bloom",
+                "nature's touch, fresh air",
+                "little garden, big joy",
+                "new leaf, new hope",
+                "plant parent vibes",
+                "so alive, so green"
+            ],
+            tech: [
+                "purple glow, late night coding",
+                "screen time, but worth it",
+                "my creative space",
+                "glow up, literally",
+                "digital vibes, cozy setup"
+            ],
+            overall: [
+                "late night vibes",
+                "collecting little moments",
+                "good vibes only",
+                "simple pleasures",
+                "today feels a little happy",
+                "life is sweet, one bite at a time",
+                "chill mode on",
+                "making memories",
+                "grateful for small things",
+                "this is my happy place"
+            ]
+        };
+
+        const CATEGORY_MAP = {
+            'coffee': 'drink', 'tea': 'drink', 'cup': 'drink', 'mug': 'drink', 'glass': 'drink', 'beverage': 'drink', 'drink': 'drink', 'latte': 'drink', 'cappuccino': 'drink', 'bubble tea': 'drink', 'juice': 'drink', 'wine': 'drink', 'beer': 'drink', 'straw': 'drink', 'bottle': 'drink',
+            'pizza': 'food', 'burger': 'food', 'sandwich': 'food', 'pasta': 'food', 'noodles': 'food', 'rice': 'food', 'bread': 'food', 'steak': 'food', 'salad': 'food', 'soup': 'food', 'sushi': 'food', 'dumpling': 'food', 'snack': 'food', 'chips': 'food', 'fries': 'food',
+            'cake': 'dessert', 'pastry': 'dessert',
+            'dessert': 'dessert', 'ice cream': 'dessert', 'cookie': 'dessert', 'donut': 'dessert', 'chocolate': 'dessert', 'croissant': 'dessert', 'macaron': 'dessert', 'pudding': 'dessert', 'candy': 'dessert',
+            'sofa': 'space', 'chair': 'space', 'table': 'space', 'desk': 'space', 'bed': 'space', 'room': 'space', 'cafe': 'space', 'restaurant': 'space', 'kitchen': 'space', 'bookshelf': 'space', 'lamp': 'space', 'window': 'space', 'cushion': 'space', 'blanket': 'space',
+            'plant': 'plant', 'flower': 'plant', 'tree': 'plant', 'succulent': 'plant', 'bouquet': 'plant', 'vase': 'plant',
+            'laptop': 'tech', 'phone': 'tech', 'computer': 'tech', 'screen': 'tech', 'keyboard': 'tech', 'monitor': 'tech', 'tablet': 'tech', 'headphone': 'tech', 'speaker': 'tech', 'camera': 'tech'
+        };
+
+        function getCategory(itemName) {
+            return CATEGORY_MAP[itemName.toLowerCase()] || 'overall';
+        }
+
+        function getRandomCopy(category) {
+            const pool = COPY_POOL[category] || COPY_POOL.overall;
+            return pool[Math.floor(Math.random() * pool.length)];
+        }
+
+        function generateCopiesForItems(items) {
+            return items.map(item => ({
+                ...item,
+                copy: getRandomCopy(getCategory(item.name)),
+                copyCategory: getCategory(item.name)
+            }));
+        }
+
+        function getOverallCopy() {
+            return getRandomCopy('overall');
+        }
+
+        // ==================== api.js ====================
+        async function detectObjects(canvas, apiKey) {
+            if (!apiKey || apiKey.trim() === '') {
+                throw new Error('请先输入 OpenAI API Key');
+            }
+
+            const base64Image = canvasToBase64(canvas, 'image/jpeg', 0.9);
+
+            const prompt = `Analyze this image and identify the main objects. For each object, provide its outline contour as a polygon (series of points tracing the object's actual shape, NOT a rectangle).
+
+Return a JSON object with this exact structure:
+{
+  "objects": [
+    {
+      "name": "object name in English (lowercase, simple words)",
+      "bbox": [x_min, y_min, x_max, y_max],
+      "polygon": [[x1,y1], [x2,y2], [x3,y3], ...],
+      "confidence": 0.95
+    }
+  ]
+}
+
+Rules:
+- Identify 3-8 main objects maximum
+- Use simple, common English words (e.g., "coffee", "cake", "plant", "sofa")
+- bbox and polygon coordinates are normalized to 0-1 range
+- polygon: 8-20 points tracing the object's actual outline (not a rectangle!)
+- The polygon should follow the real shape of the object (round, irregular, etc.)
+- Only include objects with confidence >= 0.7
+- Focus on: food, drinks, furniture, plants, decor items
+- Ignore: people, faces, hands, background clutter
+
+Return ONLY the JSON object, no other text.`;
+
+            const response = await fetch('https://api.openai.com/v1/chat/completions', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': `Bearer ${apiKey}`
+                },
+                body: JSON.stringify({
+                    model: 'gpt-4o',
+                    messages: [
+                        {
+                            role: 'user',
+                            content: [
+                                { type: 'text', text: prompt },
+                                {
+                                    type: 'image_url',
+                                    image_url: {
+                                        url: base64Image,
+                                        detail: 'high'
+                                    }
+                                }
+                            ]
+                        }
+                    ],
+                    max_tokens: 2000,
+                    response_format: { type: 'json_object' }
+                })
+            });
+
+            if (!response.ok) {
+                const error = await response.json().catch(() => ({}));
+                throw new Error(error.error?.message || `API 请求失败: ${response.status}`);
+            }
+
+            const data = await response.json();
+            const content = data.choices?.[0]?.message?.content;
+
+            if (!content) {
+                throw new Error('API 返回数据格式异常');
+            }
+
+            let result;
+            try {
+                result = JSON.parse(content);
+            } catch (e) {
+                throw new Error('API 返回的 JSON 解析失败');
+            }
+
+            const objects = result.objects || [];
+
+            return objects
+                .filter(obj => obj.confidence >= 0.5)
+                .map(obj => ({
+                    name: obj.name,
+                    bbox: obj.bbox,
+                    polygon: obj.polygon || null,
+                    confidence: obj.confidence
+                }));
+        }
+
+        // 智谱 AI API 调用
+        async function detectObjectsZhipu(canvas, apiKey) {
+            if (!apiKey || apiKey.trim() === '') {
+                throw new Error('请先输入智谱 AI API Key');
+            }
+
+            const base64Image = canvasToBase64(canvas, 'image/jpeg', 0.9);
+
+            const prompt = `分析这张图片，识别其中的主要物品。为每个物品提供其轮廓多边形（沿物体实际形状的点序列，不是矩形框）。
+
+请返回一个 JSON 对象，结构如下：
+{
+  "objects": [
+    {
+      "name": "物品英文名称（小写，简单词汇）",
+      "bbox": [x_min, y_min, x_max, y_max],
+      "polygon": [[x1,y1], [x2,y2], [x3,y3], ...],
+      "confidence": 0.95
+    }
+  ]
+}
+
+规则：
+- 最多识别 3-8 个主要物品
+- 使用简单常见的英文单词（如 "coffee", "cake", "plant", "sofa"）
+- bbox 和 polygon 坐标归一化到 0-1 范围
+- polygon：8-20 个点，沿物体的真实轮廓描绘（圆形、不规则形状等，不是矩形！）
+- 只包含置信度 >= 0.7 的物品
+- 关注：食物、饮品、家具、植物、装饰物品
+- 忽略：人物、人脸、手部、背景杂物
+
+只返回 JSON 对象，不要其他文字。`;
+
+            const response = await fetch('https://open.bigmodel.cn/api/paas/v4/chat/completions', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': `Bearer ${apiKey}`
+                },
+                body: JSON.stringify({
+                    model: 'glm-4v-plus',
+                    messages: [
+                        {
+                            role: 'user',
+                            content: [
+                                { type: 'text', text: prompt },
+                                {
+                                    type: 'image_url',
+                                    image_url: {
+                                        url: base64Image
+                                    }
+                                }
+                            ]
+                        }
+                    ],
+                    max_tokens: 2000
+                })
+            });
+
+            if (!response.ok) {
+                const error = await response.json().catch(() => ({}));
+                throw new Error(error.error?.message || `API 请求失败: ${response.status}`);
+            }
+
+            const data = await response.json();
+            const content = data.choices?.[0]?.message?.content;
+
+            if (!content) {
+                throw new Error('API 返回数据格式异常');
+            }
+
+            // 提取 JSON 部分
+            let jsonStr = content;
+            const jsonMatch = content.match(/\{[\s\S]*\}/);
+            if (jsonMatch) {
+                jsonStr = jsonMatch[0];
+            }
+
+            let result;
+            try {
+                result = JSON.parse(jsonStr);
+            } catch (e) {
+                throw new Error('API 返回的 JSON 解析失败');
+            }
+
+            const objects = result.objects || [];
+
+            return objects
+                .filter(obj => obj.confidence >= 0.5)
+                .map(obj => ({
+                    name: obj.name,
+                    bbox: obj.bbox,
+                    polygon: obj.polygon || null,
+                    confidence: obj.confidence
+                }));
+        }
+
+        async function mockDetectObjects(canvas) {
+            await new Promise(resolve => setTimeout(resolve, 1500));
+
+            return [
+                {
+                    name: 'coffee',
+                    bbox: [0.2, 0.3, 0.4, 0.6],
+                    polygon: [[0.22,0.35],[0.25,0.31],[0.30,0.30],[0.35,0.31],[0.38,0.35],[0.39,0.42],[0.38,0.50],[0.36,0.56],[0.32,0.59],[0.27,0.59],[0.23,0.56],[0.21,0.50],[0.20,0.42]],
+                    confidence: 0.92
+                },
+                {
+                    name: 'cake',
+                    bbox: [0.5, 0.4, 0.75, 0.7],
+                    polygon: [[0.52,0.55],[0.55,0.48],[0.60,0.45],[0.65,0.44],[0.70,0.46],[0.73,0.52],[0.74,0.60],[0.72,0.66],[0.68,0.69],[0.62,0.69],[0.56,0.67],[0.53,0.62]],
+                    confidence: 0.88
+                },
+                {
+                    name: 'plant',
+                    bbox: [0.1, 0.1, 0.25, 0.35],
+                    polygon: [[0.12,0.30],[0.11,0.22],[0.13,0.15],[0.16,0.11],[0.19,0.10],[0.22,0.12],[0.24,0.18],[0.24,0.25],[0.22,0.31],[0.18,0.34],[0.14,0.33]],
+                    confidence: 0.75
+                }
+            ];
+        }
+
+        // ==================== renderer.js V2 ====================
+        function drawWhiteHandDrawnRect(ctx, x, y, width, height) {
+            ctx.save();
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.9)';
+            ctx.lineWidth = 2.5;
+            ctx.lineCap = 'round';
+            ctx.lineJoin = 'round';
+            ctx.shadowColor = 'rgba(0, 0, 0, 0.3)';
+            ctx.shadowBlur = 3;
+            ctx.shadowOffsetX = 1;
+            ctx.shadowOffsetY = 1;
+
+            const segments = 10;
+
+            drawHandDrawnSegment(ctx, x, y, x + width, y, segments, 2);
+            drawHandDrawnSegment(ctx, x + width, y, x + width, y + height, segments, 2);
+            drawHandDrawnSegment(ctx, x + width, y + height, x, y + height, segments, 2);
+            drawHandDrawnSegment(ctx, x, y + height, x, y, segments, 2);
+
+            ctx.restore();
+        }
+
+        function drawHandDrawnSegment(ctx, x1, y1, x2, y2, segments, roughness) {
+            const dx = (x2 - x1) / segments;
+            const dy = (y2 - y1) / segments;
+
+            ctx.beginPath();
+            ctx.moveTo(x1 + randomRange(-roughness, roughness), y1 + randomRange(-roughness, roughness));
+
+            for (let i = 1; i <= segments; i++) {
+                const px = x1 + dx * i + randomRange(-roughness, roughness);
+                const py = y1 + dy * i + randomRange(-roughness, roughness);
+                ctx.lineTo(px, py);
+            }
+
+            ctx.stroke();
+        }
+
+        // ==================== 抠像轮廓提取系统 ====================
+
+        /**
+         * 从图片中提取物体真实轮廓（颜色分割 + 连通区域 + 边界追踪）
+         * 返回轮廓点数组（画布坐标）
+         */
+        function extractObjectContour(ctx, bbox, canvasWidth, canvasHeight) {
+            const [bx1, by1, bx2, by2] = bbox;
+            // 扩展 bbox 区域用于采样背景
+            const padW = Math.floor((bx2 - bx1) * canvasWidth * 0.15);
+            const padH = Math.floor((by2 - by1) * canvasHeight * 0.15);
+            const px = Math.max(0, Math.floor(bx1 * canvasWidth) - padW);
+            const py = Math.max(0, Math.floor(by1 * canvasHeight) - padH);
+            const pw = Math.min(canvasWidth - px, Math.floor((bx2 - bx1) * canvasWidth) + padW * 2);
+            const ph = Math.min(canvasHeight - py, Math.floor((by2 - by1) * canvasHeight) + padH * 2);
+
+            if (pw < 10 || ph < 10) return null;
+
+            // 降采样以提高性能（最大 150x150）
+            const maxDim = 150;
+            const scale = Math.min(1, maxDim / Math.max(pw, ph));
+            const sw = Math.floor(pw * scale);
+            const sh = Math.floor(ph * scale);
+
+            // 获取降采样图像数据
+            const tempCanvas = document.createElement('canvas');
+            tempCanvas.width = sw;
+            tempCanvas.height = sh;
+            const tempCtx = tempCanvas.getContext('2d');
+            tempCtx.drawImage(ctx.canvas, px, py, pw, ph, 0, 0, sw, sh);
+            const imageData = tempCtx.getImageData(0, 0, sw, sh);
+            const data = imageData.data;
+
+            // 1. 采样前景色（bbox 中心区域）
+            const cx1 = Math.floor(bx1 * canvasWidth - px);
+            const cy1 = Math.floor(by1 * canvasHeight - py);
+            const cx2 = Math.floor(bx2 * canvasWidth - px);
+            const cy2 = Math.floor(by2 * canvasHeight - py);
+            const fcx1 = Math.floor(cx1 * scale);
+            const fcy1 = Math.floor(cy1 * scale);
+            const fcx2 = Math.floor(cx2 * scale);
+            const fcy2 = Math.floor(cy2 * scale);
+
+            let fgR = 0, fgG = 0, fgB = 0, fgCount = 0;
+            const fgStepX = Math.max(1, Math.floor((fcx2 - fcx1) / 10));
+            const fgStepY = Math.max(1, Math.floor((fcy2 - fcy1) / 10));
+            for (let y = fcy1; y < fcy2; y += fgStepY) {
+                for (let x = fcx1; x < fcx2; x += fgStepX) {
+                    if (x < 0 || x >= sw || y < 0 || y >= sh) continue;
+                    const idx = (y * sw + x) * 4;
+                    fgR += data[idx]; fgG += data[idx + 1]; fgB += data[idx + 2];
+                    fgCount++;
+                }
+            }
+            if (fgCount === 0) return null;
+            fgR /= fgCount; fgG /= fgCount; fgB /= fgCount;
+
+            // 2. 采样背景色（bbox 外围环形区域）
+            let bgR = 0, bgG = 0, bgB = 0, bgCount = 0;
+            const borderThick = Math.max(2, Math.floor(Math.min(sw, sh) * 0.12));
+            for (let y = 0; y < sh; y++) {
+                for (let x = 0; x < sw; x++) {
+                    if (x < borderThick || x >= sw - borderThick ||
+                        y < borderThick || y >= sh - borderThick) {
+                        const idx = (y * sw + x) * 4;
+                        bgR += data[idx]; bgG += data[idx + 1]; bgB += data[idx + 2];
+                        bgCount++;
+                    }
+                }
+            }
+            if (bgCount === 0) return null;
+            bgR /= bgCount; bgG /= bgCount; bgB /= bgCount;
+
+            // 3. 基于颜色距离分类每个像素
+            const mask = new Uint8Array(sw * sh);
+            const threshold = 40; // 颜色距离阈值
+            for (let y = 0; y < sh; y++) {
+                for (let x = 0; x < sw; x++) {
+                    const idx = (y * sw + x) * 4;
+                    const r = data[idx], g = data[idx + 1], b = data[idx + 2];
+                    const distFg = Math.sqrt((r - fgR) ** 2 + (g - fgG) ** 2 + (b - fgB) ** 2);
+                    const distBg = Math.sqrt((r - bgR) ** 2 + (g - bgG) ** 2 + (b - bgB) ** 2);
+                    // 前景条件：离前景色更近，且距离差够大
+                    if (distFg < distBg && distFg < 80) {
+                        mask[y * sw + x] = 1;
+                    }
+                }
+            }
+
+            // 4. 从 bbox 中心开始 BFS 连通区域，取最大连通块
+            const visited = new Uint8Array(sw * sh);
+            const startCx = Math.floor((fcx1 + fcx2) / 2);
+            const startCy = Math.floor((fcy1 + fcy2) / 2);
+            const queue = [];
+            const startIdx = startCy * sw + startCx;
+            if (startIdx >= 0 && startIdx < mask.length && mask[startIdx]) {
+                queue.push([startCx, startCy]);
+                visited[startIdx] = 1;
+            } else {
+                // 搜索附近的前景像素
+                let found = false;
+                for (let r = 1; r < 10 && !found; r++) {
+                    for (let dy = -r; dy <= r && !found; dy++) {
+                        for (let dx = -r; dx <= r && !found; dx++) {
+                            const nx = startCx + dx, ny = startCy + dy;
+                            if (nx >= 0 && nx < sw && ny >= 0 && ny < sh && mask[ny * sw + nx]) {
+                                queue.push([nx, ny]);
+                                visited[ny * sw + nx] = 1;
+                                found = true;
+                            }
+                        }
+                    }
+                }
+            }
+
+            const component = [];
+            let queueHead = 0;
+            while (queueHead < queue.length) {
+                const [x, y] = queue[queueHead++];
+                component.push([x, y]);
+                // 4 邻域
+                const neighbors = [[x-1,y],[x+1,y],[x,y-1],[x,y+1]];
+                for (const [nx, ny] of neighbors) {
+                    if (nx >= 0 && nx < sw && ny >= 0 && ny < sh) {
+                        const nidx = ny * sw + nx;
+                        if (mask[nidx] && !visited[nidx]) {
+                            visited[nidx] = 1;
+                            queue.push([nx, ny]);
+                        }
+                    }
+                }
+            }
+
+            if (component.length < 20) return null;
+
+            // 5. Moore 边界追踪
+            const boundary = traceBoundary(mask, sw, sh, component);
+
+            // 6. 简化轮廓（Douglas-Peucker）
+            const simplified = simplifyContour(boundary, 2.0);
+
+            // 7. 转换回画布坐标
+            const contourPoints = simplified.map(([x, y]) => ({
+                x: px + x / scale,
+                y: py + y / scale
+            }));
+
+            return contourPoints;
+        }
+
+        /**
+         * Moore 边界追踪算法
+         */
+        function traceBoundary(mask, w, h, component) {
+            // 找到最上方的点（y 最小，x 最小）
+            let startX = w, startY = h;
+            for (const [x, y] of component) {
+                if (y < startY || (y === startY && x < startX)) {
+                    startX = x; startY = y;
+                }
+            }
+
+            const boundary = [];
+            // Moore 邻域 8 方向（顺时针）：上、右上、右、右下、下、左下、左、左上
+            const dirs = [
+                [0, -1], [1, -1], [1, 0], [1, 1],
+                [0, 1], [-1, 1], [-1, 0], [-1, -1]
+            ];
+
+            let cx = startX, cy = startY;
+            // 起始回溯方向：左（因为最上方的点，左边是背景）
+            let backtrackDir = 6; // 方向 6 = 左
+            let steps = 0;
+            const maxSteps = w * h * 4;
+
+            boundary.push([cx, cy]);
+
+            do {
+                let found = false;
+                // 从回溯方向的下一个方向开始，顺时针搜索 8 邻域
+                let startDir = (backtrackDir + 1) % 8;
+                for (let i = 0; i < 8; i++) {
+                    const checkDir = (startDir + i) % 8;
+                    const nx = cx + dirs[checkDir][0];
+                    const ny = cy + dirs[checkDir][1];
+                    if (nx >= 0 && nx < w && ny >= 0 && ny < h && mask[ny * w + nx]) {
+                        cx = nx; cy = ny;
+                        // 新回溯方向 = 移动方向的反方向
+                        backtrackDir = (checkDir + 4) % 8;
+                        boundary.push([cx, cy]);
+                        found = true;
+                        break;
+                    }
+                }
+                if (!found) break;
+                steps++;
+            } while ((cx !== startX || cy !== startY) && steps < maxSteps);
+
+            // 如果边界点太少，直接用 component 的凸包作为 fallback
+            if (boundary.length < 4 && component.length > 4) {
+                return component.slice();
+            }
+
+            return boundary;
+        }
+
+        /**
+         * Douglas-Peucker 轮廓简化（闭合轮廓专用版）
+         */
+        function simplifyContour(points, tolerance) {
+            if (points.length < 4) return points;
+
+            // 去除闭合时重复的最后一个点（如果与首点相同）
+            let pts = points.slice();
+            const first = pts[0], last = pts[pts.length - 1];
+            if (first[0] === last[0] && first[1] === last[1]) {
+                pts.pop();
+            }
+            if (pts.length < 4) return points;
+
+            function perpDist(p, a, b) {
+                const dx = b[0] - a[0], dy = b[1] - a[1];
+                const len = Math.sqrt(dx * dx + dy * dy);
+                if (len === 0) return Math.sqrt((p[0] - a[0]) ** 2 + (p[1] - a[1]) ** 2);
+                return Math.abs(dy * p[0] - dx * p[1] + b[0] * a[1] - b[1] * a[0]) / len;
+            }
+
+            function dpSegment(pts, start, end, result) {
+                if (end - start < 2) return;
+                let maxDist = 0, maxIdx = start;
+                for (let i = start + 1; i < end; i++) {
+                    const d = perpDist(pts[i], pts[start], pts[end]);
+                    if (d > maxDist) { maxDist = d; maxIdx = i; }
+                }
+                if (maxDist > tolerance) {
+                    dpSegment(pts, start, maxIdx, result);
+                    result.push(pts[maxIdx]);
+                    dpSegment(pts, maxIdx, end, result);
+                }
+            }
+
+            // 闭合轮廓：找到离首点最远的点，将轮廓分成两段分别简化
+            let maxDist = 0, farIdx = 0;
+            for (let i = 1; i < pts.length; i++) {
+                const d = Math.sqrt((pts[i][0] - pts[0][0]) ** 2 + (pts[i][1] - pts[0][1]) ** 2);
+                if (d > maxDist) { maxDist = d; farIdx = i; }
+            }
+
+            const result = [pts[0]];
+            // 第一段：0 → farIdx
+            dpSegment(pts, 0, farIdx, result);
+            result.push(pts[farIdx]);
+            // 第二段：farIdx → 末尾
+            dpSegment(pts, farIdx, pts.length - 1, result);
+            result.push(pts[pts.length - 1]);
+
+            return result;
+        }
+
+        /**
+         * 沿轮廓点绘制手绘白色线条
+         */
+        function drawHandDrawnContour(ctx, contourPoints) {
+            if (!contourPoints || contourPoints.length < 3) return false;
+
+            ctx.save();
+            ctx.strokeStyle = '#FFFFFF';
+            ctx.lineWidth = 3.5;
+            ctx.lineCap = 'round';
+            ctx.lineJoin = 'round';
+            ctx.shadowColor = 'rgba(0, 0, 0, 0.5)';
+            ctx.shadowBlur = 5;
+
+            ctx.beginPath();
+            // 起点
+            ctx.moveTo(
+                contourPoints[0].x + randomRange(-2, 2),
+                contourPoints[0].y + randomRange(-2, 2)
+            );
+
+            // 用二次贝塞尔曲线连接各点，添加手绘抖动
+            for (let i = 1; i < contourPoints.length; i++) {
+                const prev = contourPoints[i - 1];
+                const curr = contourPoints[i];
+                const midX = (prev.x + curr.x) / 2 + randomRange(-3, 3);
+                const midY = (prev.y + curr.y) / 2 + randomRange(-3, 3);
+                ctx.quadraticCurveTo(midX, midY, curr.x, curr.y);
+            }
+
+            // 闭合轮廓
+            const first = contourPoints[0];
+            const last = contourPoints[contourPoints.length - 1];
+            const closeMidX = (last.x + first.x) / 2 + randomRange(-3, 3);
+            const closeMidY = (last.y + first.y) / 2 + randomRange(-3, 3);
+            ctx.quadraticCurveTo(closeMidX, closeMidY, first.x, first.y);
+
+            ctx.stroke();
+            ctx.restore();
+            return true;
+        }
+
+        /**
+         * 主描边函数：优先使用 AI 返回的多边形，否则用抠像提取
+         */
+        function drawContourStroke(ctx, sourceCanvas, item, canvasWidth, canvasHeight) {
+            // 1. 如果 AI 返回了多边形，直接使用
+            if (item.polygon && item.polygon.length >= 4) {
+                const contourPoints = item.polygon.map(([x, y]) => ({
+                    x: x * canvasWidth,
+                    y: y * canvasHeight
+                }));
+                if (drawHandDrawnContour(ctx, contourPoints)) return;
+            }
+
+            // 2. 抠像轮廓提取
+            const extractedContour = extractObjectContour(ctx, item.bbox, canvasWidth, canvasHeight);
+            if (extractedContour && drawHandDrawnContour(ctx, extractedContour)) return;
+
+            // 3. Fallback：圆角矩形
+            const [x1, y1, x2, y2] = item.bbox;
+            drawRoundedContourFallback(ctx, x1 * canvasWidth, y1 * canvasHeight,
+                (x2 - x1) * canvasWidth, (y2 - y1) * canvasHeight);
+        }
+
+        function drawRoundedContourFallback(ctx, x, y, w, h) {
+            ctx.save();
+            ctx.strokeStyle = '#FFFFFF';
+            ctx.lineWidth = 3.5;
+            ctx.lineCap = 'round';
+            ctx.lineJoin = 'round';
+            ctx.shadowColor = 'rgba(0, 0, 0, 0.5)';
+            ctx.shadowBlur = 5;
+
+            const r = Math.min(w, h) * 0.15; // 圆角半径
+            const roughness = 3;
+
+            ctx.beginPath();
+            // 上边（带圆角）
+            ctx.moveTo(x + r + randomRange(-roughness, roughness), y + randomRange(-roughness, roughness));
+            ctx.lineTo(x + w - r + randomRange(-roughness, roughness), y + randomRange(-roughness, roughness));
+            ctx.quadraticCurveTo(x + w + randomRange(-roughness, roughness), y + randomRange(-roughness, roughness),
+                                 x + w + randomRange(-roughness, roughness), y + r + randomRange(-roughness, roughness));
+            // 右边
+            ctx.lineTo(x + w + randomRange(-roughness, roughness), y + h - r + randomRange(-roughness, roughness));
+            ctx.quadraticCurveTo(x + w + randomRange(-roughness, roughness), y + h + randomRange(-roughness, roughness),
+                                 x + w - r + randomRange(-roughness, roughness), y + h + randomRange(-roughness, roughness));
+            // 下边
+            ctx.lineTo(x + r + randomRange(-roughness, roughness), y + h + randomRange(-roughness, roughness));
+            ctx.quadraticCurveTo(x + randomRange(-roughness, roughness), y + h + randomRange(-roughness, roughness),
+                                 x + randomRange(-roughness, roughness), y + h - r + randomRange(-roughness, roughness));
+            // 左边
+            ctx.lineTo(x + randomRange(-roughness, roughness), y + r + randomRange(-roughness, roughness));
+            ctx.quadraticCurveTo(x + randomRange(-roughness, roughness), y + randomRange(-roughness, roughness),
+                                 x + r + randomRange(-roughness, roughness), y + randomRange(-roughness, roughness));
+
+            ctx.stroke();
+            ctx.restore();
+        }
+
+        function drawCurvedDashedArrow(ctx, fromX, fromY, toX, toY, options = {}) {
+            const { curvature = 0.3 } = options;
+            // 参考图风格：随机选择实线或虚线
+            const useDash = Math.random() > 0.4;
+            const dashPattern = useDash ? [3, 3] : [];
+
+            ctx.save();
+            ctx.strokeStyle = '#FFFFFF';
+            ctx.lineWidth = 1.5;
+            ctx.setLineDash(dashPattern);
+            ctx.lineCap = 'round';
+            ctx.shadowColor = 'rgba(0, 0, 0, 0.3)';
+            ctx.shadowBlur = 2;
+
+            // 计算中点和控制点（垂直于连线方向偏移，产生弯曲）
+            const midX = (fromX + toX) / 2;
+            const midY = (fromY + toY) / 2;
+            const dx = toX - fromX;
+            const dy = toY - fromY;
+            const dist = Math.sqrt(dx * dx + dy * dy);
+
+            // 垂直方向偏移量（根据距离调整弯曲程度）
+            const offsetAmount = dist * curvature * (Math.random() > 0.5 ? 1 : -1);
+            const controlX = midX - dy / dist * offsetAmount;
+            const controlY = midY + dx / dist * offsetAmount;
+
+            // 绘制二次贝塞尔曲线
+            ctx.beginPath();
+            ctx.moveTo(fromX, fromY);
+            ctx.quadraticCurveTo(controlX, controlY, toX, toY);
+            ctx.stroke();
+
+            // 在末端绘制小箭头（沿切线方向）
+            ctx.setLineDash([]);
+            ctx.fillStyle = '#FFFFFF';
+
+            // 计算末端切线角度
+            const t = 0.95;
+            const tangentX = 2 * (1 - t) * (controlX - toX) + 2 * t * (toX - controlX);
+            const tangentY = 2 * (1 - t) * (controlY - toY) + 2 * t * (toY - controlY);
+            const angle = Math.atan2(tangentY, tangentX);
+
+            const arrowLength = 6;
+            const arrowAngle = Math.PI / 6;
+
+            ctx.beginPath();
+            ctx.moveTo(toX, toY);
+            ctx.lineTo(
+                toX - arrowLength * Math.cos(angle - arrowAngle),
+                toY - arrowLength * Math.sin(angle - arrowAngle)
+            );
+            ctx.lineTo(
+                toX - arrowLength * Math.cos(angle + arrowAngle),
+                toY - arrowLength * Math.sin(angle + arrowAngle)
+            );
+            ctx.closePath();
+            ctx.fill();
+
+            ctx.restore();
+        }
+
+        function calculateAdaptiveFontSize(text, availableWidth, baseSize = 14) {
+            const charCount = text.length;
+            let fontSize;
+            if (charCount <= 10) fontSize = baseSize * 1.2;
+            else if (charCount <= 20) fontSize = baseSize;
+            else if (charCount <= 35) fontSize = baseSize * 0.9;
+            else fontSize = baseSize * 0.8;
+
+            // 按可用宽度约束
+            const estimatedWidth = charCount * fontSize * 0.55;
+            if (estimatedWidth > availableWidth) {
+                fontSize = Math.floor(availableWidth / (charCount * 0.55));
+            }
+
+            return Math.max(11, Math.min(20, fontSize));
+        }
+
+        function drawCuteHandwrittenText(ctx, text, x, y, fontSize = 14, align = 'left') {
+            ctx.save();
+
+            // 参考图风格：使用更圆润的手写英文字体
+            ctx.font = `${fontSize}px "Comic Sans MS", "Ma Shan Zheng", "ZCOOL KuaiLe", cursive`;
+            ctx.textBaseline = 'middle';
+
+            // 强阴影增强可读性
+            ctx.shadowColor = 'rgba(0, 0, 0, 0.6)';
+            ctx.shadowBlur = 4;
+            ctx.shadowOffsetX = 1.5;
+            ctx.shadowOffsetY = 1.5;
+
+            ctx.fillStyle = '#FFFFFF';
+
+            // 计算文字总宽度用于对齐
+            let totalWidth = 0;
+            for (let i = 0; i < text.length; i++) {
+                totalWidth += ctx.measureText(text[i]).width;
+            }
+
+            // 根据 align 计算起始 X 偏移
+            let startX = 0;
+            if (align === 'right') startX = -totalWidth;
+            else if (align === 'center') startX = -totalWidth / 2;
+
+            // 参考图风格：整体轻微倾斜（-5° ~ 5°）
+            const textRotation = randomRange(-0.08, 0.08);
+            ctx.translate(x, y);
+            ctx.rotate(textRotation);
+
+            // 逐字绘制，每个字符有微小偏移
+            let currentX = startX;
+            for (let i = 0; i < text.length; i++) {
+                const char = text[i];
+                const charOffsetY = randomRange(-1.5, 1.5);
+                const charRotation = randomRange(-0.03, 0.03);
+
+                ctx.save();
+                ctx.translate(currentX, charOffsetY);
+                ctx.rotate(charRotation);
+                ctx.fillText(char, 0, 0);
+                ctx.restore();
+
+                currentX += ctx.measureText(char).width + randomRange(-0.3, 0.5);
+            }
+
+            ctx.restore();
+        }
+
+        function drawOverallTextV2(ctx, text, canvasWidth, canvasHeight) {
+            ctx.save();
+            const x = canvasWidth / 2;
+            const y = canvasHeight - 50;
+
+            // 使用与物品文字一致的手绘风格
+            const fontSize = calculateAdaptiveFontSize(text, canvasWidth - 80, 16);
+            ctx.font = `${fontSize}px "Comic Sans MS", "Ma Shan Zheng", "ZCOOL KuaiLe", cursive`;
+            ctx.textBaseline = 'middle';
+            ctx.textAlign = 'center';
+
+            ctx.shadowColor = 'rgba(0, 0, 0, 0.6)';
+            ctx.shadowBlur = 4;
+            ctx.shadowOffsetX = 1.5;
+            ctx.shadowOffsetY = 1.5;
+
+            ctx.fillStyle = '#FFFFFF';
+
+            // 轻微倾斜
+            const textRotation = randomRange(-0.05, 0.05);
+            ctx.translate(x, y);
+            ctx.rotate(textRotation);
+
+            // 逐字绘制
+            let totalWidth = 0;
+            for (let i = 0; i < text.length; i++) {
+                totalWidth += ctx.measureText(text[i]).width;
+            }
+            let currentX = -totalWidth / 2;
+            for (let i = 0; i < text.length; i++) {
+                const char = text[i];
+                const charOffsetY = randomRange(-1.5, 1.5);
+                const charRotation = randomRange(-0.03, 0.03);
+
+                ctx.save();
+                ctx.translate(currentX, charOffsetY);
+                ctx.rotate(charRotation);
+                ctx.fillText(char, 0, 0);
+                ctx.restore();
+
+                currentX += ctx.measureText(char).width + randomRange(-0.3, 0.5);
+            }
+
+            ctx.restore();
+
+            // 在文字两侧添加手绘装饰
+            const decoOffset = totalWidth / 2 + 15;
+            drawHandDrawnStar(ctx, x - decoOffset, y, 7);
+            drawHandDrawnStar(ctx, x + decoOffset, y, 7);
+        }
+
+        function drawDecorationsV3(ctx, items, placedTexts, canvasWidth, canvasHeight) {
+            // 1. 语义化装饰（绑定到物品位置）
+            items.forEach(item => {
+                const [x1, y1, x2, y2] = item.bbox;
+                const centerX = (x1 + x2) / 2 * canvasWidth;
+                const topY = y1 * canvasHeight - 20;
+                const name = item.name.toLowerCase();
+
+                if (['coffee', 'tea', 'drink', 'latte', 'cup', 'mug', 'beverage', 'bubble tea'].some(k => name.includes(k))) {
+                    drawSteam(ctx, centerX, topY);
+                }
+                if (['pizza', 'cake', 'food', 'noodles', 'burger', 'dessert', 'bread', 'snack'].some(k => name.includes(k))) {
+                    drawHandDrawnSparkle(ctx, centerX + 30, topY + 10);
+                }
+                if (['flower', 'plant', 'rose', 'sunflower'].some(k => name.includes(k))) {
+                    drawHandDrawnFlower(ctx, centerX + 20, topY);
+                }
+            });
+
+            // 2. 文字旁装饰（每个文字旁 2-3 个手绘元素）
+            placedTexts.forEach((pt) => {
+                const decoCount = Math.floor(randomRange(2, 4));
+                for (let d = 0; d < decoCount; d++) {
+                    const offsetX = (Math.random() - 0.5) * 80;
+                    const offsetY = (Math.random() - 0.5) * 50;
+                    const decoType = Math.random();
+
+                    if (decoType < 0.4) {
+                        drawHandDrawnStar(ctx, pt.x + offsetX, pt.y + offsetY);
+                    } else if (decoType < 0.7) {
+                        drawHandDrawnHeart(ctx, pt.x + offsetX, pt.y + offsetY);
+                    } else {
+                        drawHandDrawnSparkle(ctx, pt.x + offsetX, pt.y + offsetY);
+                    }
+                }
+            });
+
+            // 3. 全局点缀（少量散点和小星）
+            const globalCount = Math.min(5, Math.floor(canvasWidth / 150));
+            for (let i = 0; i < globalCount; i++) {
+                const x = randomRange(40, canvasWidth - 40);
+                const y = randomRange(40, canvasHeight - 60);
+
+                const tooClose = items.some(item => {
+                    const [ix1, iy1, ix2, iy2] = item.bbox;
+                    const ix = (ix1 + ix2) / 2 * canvasWidth;
+                    const iy = (iy1 + iy2) / 2 * canvasHeight;
+                    return Math.abs(x - ix) < 80 && Math.abs(y - iy) < 60;
+                }) || placedTexts.some(pt => Math.abs(x - pt.x) < 60 && Math.abs(y - pt.y) < 40);
+
+                if (!tooClose) {
+                    if (Math.random() > 0.5) {
+                        drawHandDrawnStar(ctx, x, y, 6 + Math.random() * 4);
+                    } else {
+                        drawSmallDot(ctx, x, y);
+                    }
+                }
+            }
+        }
+
+        // 手绘四角星（Canvas 路径绘制，非 emoji）
+        function drawHandDrawnStar(ctx, x, y, size = 8) {
+            ctx.save();
+            ctx.translate(x, y);
+            ctx.rotate(randomRange(-0.4, 0.4));
+            ctx.strokeStyle = '#FFFFFF';
+            ctx.fillStyle = '#FFFFFF';
+            ctx.lineWidth = 1.2;
+            ctx.shadowColor = 'rgba(0, 0, 0, 0.3)';
+            ctx.shadowBlur = 2;
+            ctx.globalAlpha = 0.7 + Math.random() * 0.3;
+
+            const arms = 4;
+            const innerR = size * 0.3;
+            const outerR = size;
+            const points = arms * 2;
+
+            ctx.beginPath();
+            for (let i = 0; i < points; i++) {
+                const r = i % 2 === 0 ? outerR : innerR;
+                const angle = (i * Math.PI) / arms - Math.PI / 2;
+                const px = r * Math.cos(angle) + randomRange(-1, 1);
+                const py = r * Math.sin(angle) + randomRange(-1, 1);
+                if (i === 0) ctx.moveTo(px, py);
+                else ctx.lineTo(px, py);
+            }
+            ctx.closePath();
+            ctx.fill();
+            ctx.restore();
+        }
+
+        // 手绘爱心（Canvas 路径绘制）
+        function drawHandDrawnHeart(ctx, x, y, size = 7) {
+            ctx.save();
+            ctx.translate(x, y);
+            ctx.rotate(randomRange(-0.3, 0.3));
+            ctx.fillStyle = '#FFFFFF';
+            ctx.strokeStyle = '#FFFFFF';
+            ctx.lineWidth = 1;
+            ctx.shadowColor = 'rgba(0, 0, 0, 0.3)';
+            ctx.shadowBlur = 2;
+            ctx.globalAlpha = 0.6 + Math.random() * 0.3;
+
+            ctx.beginPath();
+            ctx.moveTo(0, size * 0.3);
+            ctx.bezierCurveTo(-size * 0.5, -size * 0.3, -size, size * 0.1, 0, size);
+            ctx.bezierCurveTo(size, size * 0.1, size * 0.5, -size * 0.3, 0, size * 0.3);
+            ctx.fill();
+            ctx.restore();
+        }
+
+        // 手绘闪光（两条交叉短线）
+        function drawHandDrawnSparkle(ctx, x, y, size = 10) {
+            ctx.save();
+            ctx.translate(x, y);
+            ctx.rotate(randomRange(-0.5, 0.5));
+            ctx.strokeStyle = '#FFFFFF';
+            ctx.lineWidth = 1.2;
+            ctx.lineCap = 'round';
+            ctx.shadowColor = 'rgba(0, 0, 0, 0.3)';
+            ctx.shadowBlur = 2;
+            ctx.globalAlpha = 0.6 + Math.random() * 0.3;
+
+            // 四条放射线
+            const angles = [0, Math.PI / 2, Math.PI, Math.PI * 1.5];
+            angles.forEach((angle, i) => {
+                const len = i % 2 === 0 ? size : size * 0.5;
+                ctx.beginPath();
+                ctx.moveTo(0, 0);
+                ctx.lineTo(
+                    Math.cos(angle) * len + randomRange(-1, 1),
+                    Math.sin(angle) * len + randomRange(-1, 1)
+                );
+                ctx.stroke();
+            });
+            ctx.restore();
+        }
+
+        // 小圆点
+        function drawSmallDot(ctx, x, y) {
+            ctx.save();
+            ctx.fillStyle = '#FFFFFF';
+            ctx.shadowColor = 'rgba(0, 0, 0, 0.3)';
+            ctx.shadowBlur = 2;
+            ctx.globalAlpha = 0.5;
+            ctx.beginPath();
+            ctx.arc(x + randomRange(-1, 1), y + randomRange(-1, 1), 1.5, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+        }
+
+        // 手绘小花
+        function drawHandDrawnFlower(ctx, x, y) {
+            ctx.save();
+            ctx.translate(x, y);
+            ctx.rotate(randomRange(-0.3, 0.3));
+            ctx.fillStyle = '#FFFFFF';
+            ctx.strokeStyle = '#FFFFFF';
+            ctx.lineWidth = 1;
+            ctx.shadowColor = 'rgba(0, 0, 0, 0.3)';
+            ctx.shadowBlur = 2;
+            ctx.globalAlpha = 0.6;
+
+            // 5 个花瓣
+            for (let i = 0; i < 5; i++) {
+                const angle = (i * Math.PI * 2) / 5;
+                const px = Math.cos(angle) * 4;
+                const py = Math.sin(angle) * 4;
+                ctx.beginPath();
+                ctx.arc(px, py, 3, 0, Math.PI * 2);
+                ctx.fill();
+            }
+            // 花心
+            ctx.beginPath();
+            ctx.arc(0, 0, 2, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+        }
+
+        function drawSteam(ctx, x, y) {
+            ctx.save();
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.6)';
+            ctx.lineWidth = 1.5;
+            ctx.lineCap = 'round';
+
+            for (let i = 0; i < 3; i++) {
+                const offsetX = (i - 1) * 8;
+                ctx.beginPath();
+                ctx.moveTo(x + offsetX, y);
+                ctx.quadraticCurveTo(
+                    x + offsetX + randomRange(-5, 5),
+                    y - 15,
+                    x + offsetX + randomRange(-3, 3),
+                    y - 25
+                );
+                ctx.stroke();
+            }
+
+            ctx.restore();
+        }
+
+        function calculateSmartTextPosition(item, allItems, placedTexts, canvasWidth, canvasHeight) {
+            const [x1, y1, x2, y2] = item.bbox;
+            const px = x1 * canvasWidth;
+            const py = y1 * canvasHeight;
+            const pw = (x2 - x1) * canvasWidth;
+            const ph = (y2 - y1) * canvasHeight;
+            const centerX = px + pw / 2;
+            const centerY = py + ph / 2;
+
+            // 8 个方向候选位置
+            const directions = [
+                { name: 'top-left',     x: px - 100, y: py - 40,     align: 'right',  scoreBias: 0 },
+                { name: 'top',          x: centerX,  y: py - 50,     align: 'center', scoreBias: 0.5 },
+                { name: 'top-right',    x: px + pw + 20, y: py - 40, align: 'left',   scoreBias: 0 },
+                { name: 'right-top',    x: px + pw + 20, y: py + 20, align: 'left',   scoreBias: 0.3 },
+                { name: 'right-bottom', x: px + pw + 20, y: py + ph - 20, align: 'left', scoreBias: 0.3 },
+                { name: 'bottom-left',  x: px - 100, y: py + ph + 30, align: 'right',  scoreBias: 0 },
+                { name: 'bottom',       x: centerX,  y: py + ph + 40, align: 'center', scoreBias: 0.5 },
+                { name: 'bottom-right', x: px + pw + 20, y: py + ph + 30, align: 'left', scoreBias: 0 },
+            ];
+
+            // 计算每个候选位置的得分
+            const scored = directions.map(dir => {
+                let score = dir.scoreBias;
+
+                // 1. 边缘安全（越靠近边缘扣分越多）
+                const margin = 60;
+                if (dir.x < margin || dir.x > canvasWidth - margin) score -= 1;
+                if (dir.y < margin || dir.y > canvasHeight - margin) score -= 1;
+
+                // 2. 与其他文字的距离（越远越好）
+                placedTexts.forEach(pt => {
+                    const dist = Math.sqrt((dir.x - pt.x) ** 2 + (dir.y - pt.y) ** 2);
+                    if (dist < 80) score -= (80 - dist) / 80 * 2;
+                });
+
+                // 3. 与其他物品 bbox 的重叠（不重叠更好）
+                allItems.forEach(other => {
+                    if (other === item) return;
+                    const [ox1, oy1, ox2, oy2] = other.bbox;
+                    const opx = ox1 * canvasWidth;
+                    const opy = oy1 * canvasHeight;
+                    const opw = (ox2 - ox1) * canvasWidth;
+                    const oph = (oy2 - oy1) * canvasHeight;
+
+                    // 简单碰撞检测
+                    if (dir.x > opx - 50 && dir.x < opx + opw + 50 &&
+                        dir.y > opy - 30 && dir.y < opy + oph + 30) {
+                        score -= 1.5;
+                    }
+                });
+
+                // 4. 与当前物品的距离（适中最好，不太远也不太近）
+                const distToItem = Math.sqrt((dir.x - centerX) ** 2 + (dir.y - centerY) ** 2);
+                const idealDist = 120;
+                score -= Math.abs(distToItem - idealDist) / idealDist * 0.5;
+
+                return { ...dir, score };
+            });
+
+            // 选择最高分
+            scored.sort((a, b) => b.score - a.score);
+            const best = scored[0];
+
+            // 边界裁剪
+            best.x = Math.max(60, Math.min(canvasWidth - 60, best.x));
+            best.y = Math.max(30, Math.min(canvasHeight - 30, best.y));
+
+            return best;
+        }
+
+        function renderScrapbookV2(sourceCanvas, items, overallCopy) {
+            const canvas = document.createElement('canvas');
+            canvas.width = sourceCanvas.width;
+            canvas.height = sourceCanvas.height;
+            const ctx = canvas.getContext('2d');
+
+            ctx.drawImage(sourceCanvas, 0, 0);
+
+            const placedTexts = [];
+
+            items.forEach((item, index) => {
+                const [x1, y1, x2, y2] = item.bbox;
+                const px = x1 * canvas.width;
+                const py = y1 * canvas.height;
+                const pw = (x2 - x1) * canvas.width;
+                const ph = (y2 - y1) * canvas.height;
+                const centerX = px + pw / 2;
+                const centerY = py + ph / 2;
+                const textPos = calculateSmartTextPosition(item, items, placedTexts, canvas.width, canvas.height);
+
+                // 计算可用宽度和自适应字体大小（根据对齐方向）
+                let availableWidth;
+                if (textPos.align === 'left') {
+                    availableWidth = canvas.width - textPos.x - 20;
+                } else if (textPos.align === 'right') {
+                    availableWidth = textPos.x - 20;
+                } else {
+                    // center
+                    availableWidth = Math.min(textPos.x, canvas.width - textPos.x) * 2 - 20;
+                }
+                const fontSize = calculateAdaptiveFontSize(item.copy, availableWidth);
+
+                drawContourStroke(ctx, sourceCanvas, item, canvas.width, canvas.height);
+                drawCurvedDashedArrow(ctx, textPos.x, textPos.y, centerX, centerY);
+                drawCuteHandwrittenText(ctx, item.copy, textPos.x, textPos.y, fontSize, textPos.align || 'left');
+
+                placedTexts.push({ x: textPos.x, y: textPos.y });
+            });
+
+            if (overallCopy) {
+                drawOverallTextV2(ctx, overallCopy, canvas.width, canvas.height);
+            }
+
+            drawDecorationsV3(ctx, items, placedTexts, canvas.width, canvas.height);
+
+            return canvas;
+        }
+
+        function renderFallbackV2(sourceCanvas, overallCopy) {
+            const canvas = document.createElement('canvas');
+            canvas.width = sourceCanvas.width;
+            canvas.height = sourceCanvas.height;
+            const ctx = canvas.getContext('2d');
+
+            ctx.drawImage(sourceCanvas, 0, 0);
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.15)';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            drawWhiteHandDrawnRect(ctx, 20, 20, canvas.width - 40, canvas.height - 40);
+            drawOverallTextV2(ctx, overallCopy, canvas.width, canvas.height);
+            drawDecorationsV3(ctx, [], [], canvas.width, canvas.height);
+
+            return canvas;
+        }
+
+        // ==================== main.js ====================
+        const state = {
+            originalImage: null,
+            compressedCanvas: null,
+            detectedItems: null,
+            resultCanvas: null,
+            apiKey: localStorage.getItem('scrapbook_api_key') || '',
+            lastItems: null  // 保存上次识别结果，用于重新生成
+        };
+
+        const elements = {
+            uploadArea: document.getElementById('uploadArea'),
+            fileInput: document.getElementById('fileInput'),
+            previewArea: document.getElementById('previewArea'),
+            resultCanvas: document.getElementById('resultCanvas'),
+            controls: document.getElementById('controls'),
+            generateBtn: document.getElementById('generateBtn'),
+            regenerateBtn: document.getElementById('regenerateBtn'),
+            downloadBtn: document.getElementById('downloadBtn'),
+            resetBtn: document.getElementById('resetBtn'),
+            apiKeyInput: document.getElementById('apiKeyInput'),
+            modelSelector: document.getElementById('modelSelector'),
+            modelInfo: document.getElementById('modelInfo')
+        };
+
+        function updateModelInfo(model) {
+            const infoMap = {
+                'openai': 'OpenAI GPT-4o Vision：国际模型，需要翻墙访问',
+                'zhipu': '智谱 AI GLM-4V：国内模型，无需翻墙，推荐国内用户使用',
+                'mock': '演示模式：使用模拟数据，无需 API Key，适合体验功能'
+            };
+            elements.modelInfo.textContent = infoMap[model] || '';
+        }
+
+        function updateApiKeyPlaceholder(model) {
+            const placeholderMap = {
+                'openai': '请输入 OpenAI API Key',
+                'zhipu': '请输入智谱 AI API Key',
+                'mock': '演示模式无需 API Key'
+            };
+            elements.apiKeyInput.placeholder = placeholderMap[model] || '请输入 API Key';
+            elements.apiKeyInput.disabled = model === 'mock';
+        }
+
+        function init() {
+            // 恢复保存的 API Key 和模型选择
+            const savedModel = localStorage.getItem('scrapbook_model') || 'openai';
+            elements.modelSelector.value = savedModel;
+            updateModelInfo(savedModel);
+            updateApiKeyPlaceholder(savedModel);
+
+            if (state.apiKey) {
+                elements.apiKeyInput.value = state.apiKey;
+            }
+
+            elements.modelSelector.addEventListener('change', (e) => {
+                const model = e.target.value;
+                localStorage.setItem('scrapbook_model', model);
+                updateModelInfo(model);
+                updateApiKeyPlaceholder(model);
+            });
+
+            elements.apiKeyInput.addEventListener('change', (e) => {
+                state.apiKey = e.target.value.trim();
+                localStorage.setItem('scrapbook_api_key', state.apiKey);
+            });
+
+            elements.uploadArea.addEventListener('click', () => {
+                elements.fileInput.click();
+            });
+
+            elements.fileInput.addEventListener('change', handleFileSelect);
+
+            elements.uploadArea.addEventListener('dragover', (e) => {
+                e.preventDefault();
+                elements.uploadArea.classList.add('drag-over');
+            });
+
+            elements.uploadArea.addEventListener('dragleave', () => {
+                elements.uploadArea.classList.remove('drag-over');
+            });
+
+            elements.uploadArea.addEventListener('drop', (e) => {
+                e.preventDefault();
+                elements.uploadArea.classList.remove('drag-over');
+                const files = e.dataTransfer.files;
+                if (files.length > 0) {
+                    processFile(files[0]);
+                }
+            });
+
+            elements.generateBtn.addEventListener('click', generateScrapbook);
+            elements.downloadBtn.addEventListener('click', downloadResult);
+            elements.resetBtn.addEventListener('click', resetAll);
+            elements.regenerateBtn.addEventListener('click', regenerateScrapbook);
+        }
+
+        function handleFileSelect(e) {
+            const file = e.target.files[0];
+            if (file) {
+                processFile(file);
+            }
+        }
+
+        async function processFile(file) {
+            if (!file.type.match(/image\/(jpeg|jpg|png)/)) {
+                showStatus('请上传 JPG 或 PNG 格式的图片', 'error');
+                return;
+            }
+
+            showStatus('正在读取图片...', 'info');
+            updateProgress(10, '读取图片');
+
+            try {
+                const img = await loadImage(file);
+                state.originalImage = img;
+
+                if (!checkResolution(img, 640)) {
+                    showStatus('图片分辨率过低，建议上传 640x640 以上的图片', 'error');
+                    hideProgress();
+                    return;
+                }
+
+                updateProgress(30, '压缩图片');
+                const compressed = compressImage(img, 1920);
+                state.compressedCanvas = compressed;
+
+                displayPreview(compressed);
+
+                showStatus('图片上传成功！点击「生成手账」开始制作', 'success');
+                updateProgress(100, '准备就绪');
+
+                elements.controls.classList.add('active');
+                elements.generateBtn.style.display = 'inline-block';
+                elements.downloadBtn.style.display = 'none';
+
+                setTimeout(hideProgress, 500);
+
+            } catch (error) {
+                console.error('文件处理失败:', error);
+                showStatus('图片处理失败，请重试', 'error');
+                hideProgress();
+            }
+        }
+
+        function displayPreview(canvas) {
+            const previewCanvas = elements.resultCanvas;
+            previewCanvas.width = canvas.width;
+            previewCanvas.height = canvas.height;
+
+            const ctx = previewCanvas.getContext('2d');
+            ctx.drawImage(canvas, 0, 0);
+
+            elements.previewArea.classList.add('active');
+        }
+
+        async function generateScrapbook() {
+            if (!state.compressedCanvas) {
+                showStatus('请先上传图片', 'error');
+                return;
+            }
+
+            const apiKey = elements.apiKeyInput.value.trim();
+            const modelType = elements.modelSelector.value;
+
+            showStatus('正在识别图片中的物品...', 'info');
+            updateProgress(10, 'AI 识别中');
+            elements.generateBtn.disabled = true;
+
+            try {
+                let items;
+
+                if (modelType === 'mock') {
+                    showStatus('使用演示模式...', 'info');
+                    items = await mockDetectObjects(state.compressedCanvas);
+                } else if (apiKey) {
+                    try {
+                        if (modelType === 'zhipu') {
+                            items = await detectObjectsZhipu(state.compressedCanvas, apiKey);
+                        } else {
+                            items = await detectObjects(state.compressedCanvas, apiKey);
+                        }
+                    } catch (apiError) {
+                        console.warn('API 调用失败，使用模拟数据:', apiError);
+                        showStatus('API 调用失败，使用演示模式', 'info');
+                        items = await mockDetectObjects(state.compressedCanvas);
+                    }
+                } else {
+                    showStatus('未配置 API Key，使用演示模式', 'info');
+                    items = await mockDetectObjects(state.compressedCanvas);
+                }
+
+                updateProgress(50, '生成文案');
+
+                const itemsWithCopy = generateCopiesForItems(items);
+                const overallCopy = getOverallCopy();
+                state.lastItems = items;  // 保存原始识别结果用于重新生成
+
+                console.log('检测到的物品:', itemsWithCopy);
+
+                updateProgress(70, '绘制手账');
+
+                let resultCanvas;
+                if (itemsWithCopy.length === 0) {
+                    resultCanvas = renderFallbackV2(state.compressedCanvas, overallCopy);
+                    showStatus('未检测到明显物品，已生成整体氛围手账', 'info');
+                } else {
+                    resultCanvas = renderScrapbookV2(state.compressedCanvas, itemsWithCopy, overallCopy);
+                    showStatus(`已识别 ${itemsWithCopy.length} 个物品，手账生成完成！`, 'success');
+                }
+
+                state.resultCanvas = resultCanvas;
+                displayPreview(resultCanvas);
+
+                updateProgress(100, '完成！');
+                elements.downloadBtn.style.display = 'inline-block';
+                elements.regenerateBtn.style.display = state.lastItems && state.lastItems.length > 0 ? 'inline-block' : 'none';
+
+                setTimeout(hideProgress, 500);
+
+            } catch (error) {
+                console.error('生成失败:', error);
+                showStatus(`生成失败: ${error.message}`, 'error');
+                hideProgress();
+            } finally {
+                elements.generateBtn.disabled = false;
+            }
+        }
+
+        function downloadResult() {
+            if (!state.resultCanvas) {
+                showStatus('请先生成手账', 'error');
+                return;
+            }
+
+            const link = document.createElement('a');
+            link.download = `手账日记_${Date.now()}.png`;
+            link.href = state.resultCanvas.toDataURL('image/png');
+            link.click();
+
+            showStatus('图片已下载', 'success');
+        }
+
+        function regenerateScrapbook() {
+            if (!state.lastItems || state.lastItems.length === 0 || !state.compressedCanvas) {
+                showStatus('没有可重新生成的物品', 'error');
+                return;
+            }
+
+            showStatus('正在重新生成文案...', 'info');
+            updateProgress(30, '生成新文案');
+            elements.regenerateBtn.disabled = true;
+
+            try {
+                // 重新生成文案（使用相同的识别结果）
+                const itemsWithCopy = generateCopiesForItems(state.lastItems);
+                const overallCopy = getOverallCopy();
+
+                updateProgress(60, '绘制手账');
+
+                const resultCanvas = renderScrapbookV2(state.compressedCanvas, itemsWithCopy, overallCopy);
+                state.resultCanvas = resultCanvas;
+                displayPreview(resultCanvas);
+
+                updateProgress(100, '完成！');
+                showStatus('文案已更新！', 'success');
+                setTimeout(hideProgress, 500);
+            } catch (error) {
+                console.error('重新生成失败:', error);
+                showStatus(`重新生成失败: ${error.message}`, 'error');
+                hideProgress();
+            } finally {
+                elements.regenerateBtn.disabled = false;
+            }
+        }
+
+        function resetAll() {
+            state.originalImage = null;
+            state.compressedCanvas = null;
+            state.detectedItems = null;
+            state.resultCanvas = null;
+            state.lastItems = null;
+
+            elements.fileInput.value = '';
+            elements.previewArea.classList.remove('active');
+            elements.controls.classList.remove('active');
+            elements.generateBtn.style.display = 'inline-block';
+            elements.downloadBtn.style.display = 'none';
+            elements.regenerateBtn.style.display = 'none';
+            elements.generateBtn.disabled = false;
+
+            hideStatus();
+            hideProgress();
+
+            showStatus('已重置，请上传新图片', 'info');
+        }
+
+        init();
+    </script>
+</body>
+</html>
